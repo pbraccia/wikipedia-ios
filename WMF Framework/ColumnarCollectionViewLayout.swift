@@ -218,6 +218,15 @@ public class ColumnarCollectionViewLayout: UICollectionViewLayout {
             newSectionDeltaY = 0 - sectionFrame.maxY
             appearingIndexPaths.removeAll(keepingCapacity: true)
             disappearingIndexPaths.removeAll(keepingCapacity: true)
+            // A card that moves into the new section (for example a card that gets today's date again)
+            // arrives as a delete and an insert. Remember the deleted copy, so that it leaves with the
+            // old content. Otherwise it stays where it was while the new copy slides in over it.
+            for updateItem in updateItems {
+                guard let before = updateItem.indexPathBeforeUpdate, before.item != NSNotFound, updateItem.indexPathAfterUpdate == nil else {
+                    continue
+                }
+                disappearingIndexPaths.insert(before)
+            }
         } else {
             appearingIndexPaths.removeAll(keepingCapacity: true)
             disappearingIndexPaths.removeAll(keepingCapacity: true)
@@ -268,6 +277,11 @@ public class ColumnarCollectionViewLayout: UICollectionViewLayout {
         }
         guard animateItems, disappearingIndexPaths.contains(itemIndexPath) else {
             return attributes
+        }
+        if slideInNewContentFromTheTop, maxNewSection > -1 {
+            // The old content moves down by the height of the new sections. Move the deleted item
+            // the same distance, so that it does not stay in place under the new content.
+            attributes.frame.origin.y -= newSectionDeltaY
         }
         attributes.zIndex = -1
         attributes.alpha = 0
