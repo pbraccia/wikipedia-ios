@@ -1,19 +1,22 @@
 # Submitting the Explore feed slide-in fix
 
-Branch: `fix-explore-slide-in-stale-card` on `pbraccia/wikipedia-ios`
+Branch: `fix/explore-slide-in-stale-card` on `pbraccia/wikipedia-ios`
 Base: `wikimedia/wikipedia-ios` `main`
 
 Anything in [brackets] is for you to fill in. Edit the wording so it is yours.
 
 ## 1. Before anything else (needs a Mac)
 
-- [ ] Check out the branch and build the `Wikipedia` scheme. Nothing here has been compiled yet.
-- [ ] Run the two new tests in `ColumnarCollectionViewLayoutSlideInTests`. They have never been run.
-- [ ] Confirm the first test fails without the fix: revert `WMF Framework/ColumnarCollectionViewLayout.swift` to `main`, run it, then restore.
-- [ ] Reproduce the bug on `main`: open the feed, quit, set the simulator date one day ahead, relaunch. Record the screen.
-- [ ] Repeat on the branch and record again.
+Checked on 2026-12-11 on the iPhone 17 Pro simulator, iOS 26.5:
+
+- [x] The branch builds with no source changes. A Debug build needs `Configurations/OpenSourceDebug.xcconfig` first (`scripts/setup_bundle_id ci`; the file is ignored by Git).
+- [x] All three tests in `ColumnarCollectionViewLayoutSlideInTests` pass. The third one sends the update that the feed really sends: a new first section, and every old item as a delete and an insert.
+- [x] The first test fails without the fix (deleted item stays at y 100, expected 300). The control test still passes.
+- [x] Reproduced on `main`: yesterday's cards stay in place and fade while the new content slides in over them.
+- [x] On the branch each card moves down in one piece with the rest of yesterday's content. The fix was extended on 2026-12-11: the inserted copy now starts at the card's old position, and both copies move by the exact distance that the old content moves. 
+- [ ] Not part of this change: about a second later the feed sends a second update that adds the rest of today's cards. It does not slide. The cards cross-fade in place, and the old cards below fade where they are. Decide if you want to report that separately.
 - [ ] If the stale card is still there on the branch, do not open the PR. File only the bug report (step 2).
-- [ ] Set yourself as the commit author: `git rebase -i main`, mark both commits `edit`, run `git commit --amend --reset-author --no-edit` on each, then `git push --force-with-lease`.
+- [x] You are the author of all three commits (rewritten and force-pushed on 2026-12-11).
 
 ## 2. Phabricator task
 
@@ -36,7 +39,7 @@ https://phabricator.wikimedia.org/maniphest/task/edit/form/1/?projects=Wikipedia
 The previous day's cards move down together as the new cards slide in.
 
 **Actual results**
-One card does not move. It stays where it was, behind the new content, while everything else slides and bounces. [Say which card you see: daily game, suggested edits, reading list prompt or nearby.]
+The section headers move down, but yesterday's cards do not. A copy of each card stays where it was and fades out behind the new content, while a second copy fades in at the new position. The first card (featured article) is the easiest to see.
 
 **Environment**
 - App version: [version and build]
@@ -47,13 +50,13 @@ One card does not move. It stays where it was, behind the new content, while eve
 [attach]
 
 **Likely cause**
-Some cards keep one content group and get today's date again each day, so they move from yesterday's section to the new first section. `CollectionViewUpdater` applies a move as a delete and an insert. During the slide-in, `ColumnarCollectionViewLayout` moves the inserted copy with the new section but leaves the deleted copy at its old position.
+When the new day's section is inserted, the fetched results controller reports every card of the previous day as a move (for example 0,0 to 1,0), and one more move for the card that is re-dated into the new section. `CollectionViewUpdater` applies a move as a delete and an insert. During the slide-in, `ColumnarCollectionViewLayout` leaves each deleted copy at its old position, so it fades in place instead of moving down.
 
 I have a small patch for this and will open a pull request.
 
 ## 3. Pull request
 
-Open it from `pbraccia:fix-explore-slide-in-stale-card` to `wikimedia:main`.
+Open it from `pbraccia:fix/explore-slide-in-stale-card` to `wikimedia:main`.
 CI on a fork needs a maintainer to approve the run, so tests will not start at once.
 
 **Title**
@@ -65,10 +68,10 @@ Fix card left in place when new feed content slides in ([T-number])
 **Phabricator:** [T-number]
 
 ### Notes
-* On the first feed update of a day, cards that are re-dated to today (daily game, suggested edits, reading list prompt, nearby) move into the new first section. The updater applies the move as a delete and an insert.
-* During the slide-in from the top, the layout left the deleted copy at its old position, so it stayed in place while the old content moved down and the new copy slid in over it.
-* The layout now tracks items deleted during the slide and moves them down by the height of the new sections, so they leave with the old content. The change is in `ColumnarCollectionViewLayout.swift` only.
-* Added `ColumnarCollectionViewLayoutSlideInTests`: one test for the slide-in case and one control test for a delete with no slide.
+* On the first feed update of a day, a new first section is inserted. The fetched results controller reports every card of the previous day as a move to the next section, and the updater applies a move as a delete and an insert.
+* During the slide-in from the top, the layout left each deleted copy at its old position, so the cards faded in place while the headers moved down and the new content slid in over them.
+* The layout now tracks the items deleted and inserted in the old sections during the slide. The deleted copy ends, and the inserted copy starts, the same distance away as the old content moves, so each card moves down in one piece. The change is in `ColumnarCollectionViewLayout.swift` only.
+* Added `ColumnarCollectionViewLayoutSlideInTests`: two tests for the slide-in case and one control test for a delete with no slide.
 * Only the legacy feed in the Community segment is affected. No change to the For You feed.
 * Diagnosed and drafted with Claude. I reproduced the bug, ran the tests and checked the fix on [device, iOS version].
 
