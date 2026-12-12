@@ -185,18 +185,22 @@ public class ColumnarCollectionViewLayout: UICollectionViewLayout {
     
     var maxNewSection: Int = -1
     var newSectionDeltaY: CGFloat = 0
+    var oldContentDeltaY: CGFloat = 0 // how far the old content moves down when new sections slide in
     var appearingIndexPaths: Set<IndexPath> = []
     var disappearingIndexPaths: Set<IndexPath> = []
+    var appearingWithOldContentIndexPaths: Set<IndexPath> = []
     override public func prepare(forCollectionViewUpdates updateItems: [UICollectionViewUpdateItem]) {
         super.prepare(forCollectionViewUpdates: updateItems)
         guard animateItems, let info = info else {
             appearingIndexPaths.removeAll(keepingCapacity: true)
             disappearingIndexPaths.removeAll(keepingCapacity: true)
+            appearingWithOldContentIndexPaths.removeAll(keepingCapacity: true)
             maxNewSection = -1
             newSectionDeltaY = 0
             return
         }
         
+        appearingWithOldContentIndexPaths.removeAll(keepingCapacity: true)
         if slideInNewContentFromTheTop {
             var maxSection = -1
             for updateItem in updateItems {
@@ -216,16 +220,24 @@ public class ColumnarCollectionViewLayout: UICollectionViewLayout {
             maxNewSection = maxSection
             let sectionFrame = info.sections[maxSection].frame
             newSectionDeltaY = 0 - sectionFrame.maxY
+            if info.sections.indices.contains(maxSection + 1) {
+                // The first old section starts where the first new section starts now.
+                oldContentDeltaY = info.sections[maxSection + 1].frame.minY - info.sections[0].frame.minY
+            } else {
+                oldContentDeltaY = sectionFrame.maxY
+            }
             appearingIndexPaths.removeAll(keepingCapacity: true)
             disappearingIndexPaths.removeAll(keepingCapacity: true)
-            // A card that moves into the new section (for example a card that gets today's date again)
-            // arrives as a delete and an insert. Remember the deleted copy, so that it leaves with the
-            // old content. Otherwise it stays where it was while the new copy slides in over it.
+            // When a section is inserted above them, the cards of the old sections arrive as moves, and
+            // the updater applies a move as a delete and an insert. Remember both copies, so that they
+            // move down together with the old content. Otherwise the deleted copy stays where it was
+            // while the new content slides in over it, and the inserted copy waits at the end position.
             for updateItem in updateItems {
-                guard let before = updateItem.indexPathBeforeUpdate, before.item != NSNotFound, updateItem.indexPathAfterUpdate == nil else {
-                    continue
+                if let before = updateItem.indexPathBeforeUpdate, before.item != NSNotFound, updateItem.indexPathAfterUpdate == nil {
+                    disappearingIndexPaths.insert(before)
+                } else if let after = updateItem.indexPathAfterUpdate, after.item != NSNotFound, after.section > maxSection, updateItem.indexPathBeforeUpdate == nil {
+                    appearingWithOldContentIndexPaths.insert(after)
                 }
-                disappearingIndexPaths.insert(before)
             }
         } else {
             appearingIndexPaths.removeAll(keepingCapacity: true)
@@ -268,6 +280,10 @@ public class ColumnarCollectionViewLayout: UICollectionViewLayout {
             return nil
         }
         adjustAttributesIfNecessary(attributes, forItemOrElementAppearingAtIndexPath: itemIndexPath)
+        if appearingWithOldContentIndexPaths.contains(itemIndexPath) {
+            // Start where the old content is now, so that the item moves down with it.
+            attributes.frame.origin.y -= oldContentDeltaY
+        }
         return attributes
     }
     
@@ -279,9 +295,9 @@ public class ColumnarCollectionViewLayout: UICollectionViewLayout {
             return attributes
         }
         if slideInNewContentFromTheTop, maxNewSection > -1 {
-            // The old content moves down by the height of the new sections. Move the deleted item
-            // the same distance, so that it does not stay in place under the new content.
-            attributes.frame.origin.y -= newSectionDeltaY
+            // Move the deleted item down with the old content, so that it does not stay in place
+            // under the new content.
+            attributes.frame.origin.y += oldContentDeltaY
         }
         attributes.zIndex = -1
         attributes.alpha = 0

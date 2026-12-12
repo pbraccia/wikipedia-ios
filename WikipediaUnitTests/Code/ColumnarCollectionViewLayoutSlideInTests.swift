@@ -60,6 +60,40 @@ final class ColumnarCollectionViewLayoutSlideInTests: XCTestCase {
         XCTAssertEqual(finalAttributes.alpha, 0)
     }
 
+    // What the feed sends on a new day: a new first section, and every old item as a move to the
+    // next section. The updater applies each move as a delete and an insert.
+    @MainActor
+    func testMovedItemsTravelWithOldContentWhenNewSectionSlidesIn() throws {
+        setUpCollectionView(itemCounts: [3])
+        let oldIndexPaths = (0..<3).map { IndexPath(item: $0, section: 0) }
+        let newIndexPaths = (0..<3).map { IndexPath(item: $0, section: 1) }
+        let oldFrames = try oldIndexPaths.map { try frameOfItem(at: $0) }
+
+        layout.animateItems = true
+        layout.slideInNewContentFromTheTop = true
+        dataSource.itemCounts = [1, 3]
+        collectionView.performBatchUpdates({
+            for (old, new) in zip(oldIndexPaths, newIndexPaths) {
+                collectionView.deleteItems(at: [old])
+                collectionView.insertItems(at: [new])
+            }
+            collectionView.insertItems(at: [IndexPath(item: 0, section: 0)])
+            collectionView.insertSections(IndexSet(integer: 0))
+        })
+        collectionView.layoutIfNeeded()
+
+        for (index, oldFrame) in oldFrames.enumerated() {
+            let newFrame = try frameOfItem(at: newIndexPaths[index])
+            XCTAssertGreaterThan(newFrame.minY, oldFrame.minY)
+
+            let finalAttributes = try XCTUnwrap(layout.finalAttributesByDisappearingIndexPath[oldIndexPaths[index]], "the layout was not asked for the final attributes of the deleted copy")
+            XCTAssertEqual(finalAttributes.frame.minY, newFrame.minY, accuracy: 0.5, "the deleted copy must end where the item ends")
+
+            let initialAttributes = try XCTUnwrap(layout.initialAttributesByAppearingIndexPath[newIndexPaths[index]], "the layout was not asked for the initial attributes of the inserted copy")
+            XCTAssertEqual(initialAttributes.frame.minY, oldFrame.minY, accuracy: 0.5, "the inserted copy must start where the item was")
+        }
+    }
+
     // Control: with no slide, a deleted item fades where it is.
     @MainActor
     func testDeletedItemFadesInPlaceWhenNoContentSlidesIn() throws {
@@ -83,6 +117,16 @@ final class ColumnarCollectionViewLayoutSlideInTests: XCTestCase {
 
 private final class RecordingColumnarCollectionViewLayout: ColumnarCollectionViewLayout {
     var finalAttributesByDisappearingIndexPath: [IndexPath: UICollectionViewLayoutAttributes] = [:]
+
+    var initialAttributesByAppearingIndexPath: [IndexPath: UICollectionViewLayoutAttributes] = [:]
+
+    override func initialLayoutAttributesForAppearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        let attributes = super.initialLayoutAttributesForAppearingItem(at: itemIndexPath)
+        if let recorded = attributes?.copy() as? UICollectionViewLayoutAttributes {
+            initialAttributesByAppearingIndexPath[itemIndexPath] = recorded
+        }
+        return attributes
+    }
 
     override func finalLayoutAttributesForDisappearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
         let attributes = super.finalLayoutAttributesForDisappearingItem(at: itemIndexPath)
